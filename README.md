@@ -37,7 +37,7 @@ Create a `Runfile` in the root of your project, and add tasks to it.
 You can also scaffold one in the current directory:
 
 ```bash
-run init
+run --init
 ```
 
 This creates a `Runfile.yml` with a sample task, unless a Runfile already exists in the current directory.
@@ -45,7 +45,7 @@ This creates a `Runfile.yml` with a sample task, unless a Runfile already exists
 ### Documentation in the terminal
 
 ```bash
-run doc
+run --doc
 ```
 
 Prints the full Runfile reference with copy-paste examples for tasks, env, dotenv, shells, includes, watch mode, parallel and interactive tasks.

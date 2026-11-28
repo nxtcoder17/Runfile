@@ -115,6 +115,19 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 				Name:  "debug-env",
 				Value: false,
 			},
+
+			&cli.BoolFlag{
+				Name:  "init",
+				Usage: "scaffold a Runfile.yml in the current directory",
+				Value: false,
+			},
+
+			&cli.BoolFlag{
+				Name:    "doc",
+				Aliases: []string{"docs"},
+				Usage:   "print the Runfile reference and copy-paste examples",
+				Value:   false,
+			},
 		},
 
 		// ShellCompletionCommandName: "completion:shell",
@@ -162,40 +175,6 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 					return nil
 				},
 			},
-			{
-				Name:                  "init",
-				Usage:                 "scaffold a Runfile in the current directory",
-				EnableShellCompletion: false,
-				Action: func(ctx context.Context, c *cli.Command) error {
-					dir, err := os.Getwd()
-					if err != nil {
-						return err
-					}
-
-					runfilePath, created, err := initRunfile(dir)
-					if err != nil {
-						return err
-					}
-
-					if created {
-						fmt.Fprintf(c.Writer, "Created %s\n", runfilePath)
-					} else {
-						fmt.Fprintf(c.Writer, "Runfile already exists: %s\n", runfilePath)
-					}
-
-					return nil
-				},
-			},
-			{
-				Name:                  "doc",
-				Aliases:               []string{"docs"},
-				Usage:                 "print the Runfile reference and copy-paste examples",
-				EnableShellCompletion: false,
-				Action: func(ctx context.Context, c *cli.Command) error {
-					fmt.Fprint(c.Writer, runfileDocs)
-					return nil
-				},
-			},
 		},
 
 		Suggest: true,
@@ -206,6 +185,43 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 		ExitErrHandler: func(ctx context.Context, cmd *cli.Command, err error) {},
 
 		Action: func(ctx context.Context, c *cli.Command) error {
+			if c.Bool("init") && c.Bool("doc") {
+				return fmt.Errorf("--init and --doc cannot be used together")
+			}
+
+			if c.Bool("init") {
+				if c.NArg() > 0 {
+					return fmt.Errorf("--init does not accept task arguments")
+				}
+
+				dir, err := os.Getwd()
+				if err != nil {
+					return err
+				}
+
+				runfilePath, created, err := initRunfile(dir)
+				if err != nil {
+					return err
+				}
+
+				if created {
+					fmt.Fprintf(c.Writer, "Created %s\n", runfilePath)
+				} else {
+					fmt.Fprintf(c.Writer, "Runfile already exists: %s\n", runfilePath)
+				}
+
+				return nil
+			}
+
+			if c.Bool("doc") {
+				if c.NArg() > 0 {
+					return fmt.Errorf("--doc does not accept task arguments")
+				}
+
+				fmt.Fprint(c.Writer, runfileDocs)
+				return nil
+			}
+
 			parallel := c.Bool("parallel")
 			watch := c.Bool("watch")
 			debug := c.Bool("debug")

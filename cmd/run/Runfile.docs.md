@@ -22,7 +22,7 @@ run -f ./path/to/Runfile.yml hello
 Scaffold a starter file in the current directory:
 
 ```bash
-run init
+run --init
 ```
 
 ## Anatomy of a Runfile
@@ -112,7 +112,8 @@ tasks:
 
 ### Task env
 
-Task env applies only to that task.
+Task env applies to that task and is inherited by tasks it invokes. Inherited
+values take precedence over the invoked task's own env.
 
 ```yaml
 tasks:
@@ -555,6 +556,6 @@ run <task>                     # run a task
 run <task> KEY=value           # run with env overrides
 run <task> --debug             # verbose debug logs
 run -f path/to/Runfile <task>  # use a specific Runfile
-run init                       # scaffold Runfile.yml in the current directory
-run doc                        # print this reference
+run --init                     # scaffold Runfile.yml in the current directory
+run --doc                      # print this reference
 ```

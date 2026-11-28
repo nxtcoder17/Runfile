@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,12 +171,12 @@ func TestInitRunfile(t *testing.T) {
 }
 
 func TestRunCommand(t *testing.T) {
-	t.Run("run init creates a Runfile in the current directory", func(t *testing.T) {
+	t.Run("run --init creates a Runfile in the current directory", func(t *testing.T) {
 		dir := t.TempDir()
 		t.Chdir(dir)
 
 		var out bytes.Buffer
-		if code := run(context.Background(), []string{"run", "init"}, &out); code != 0 {
+		if code := run(context.Background(), []string{"run", "--init"}, &out); code != 0 {
 			t.Fatalf("expected exit code 0, got %d", code)
 		}
 
@@ -188,17 +189,17 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("run init is idempotent", func(t *testing.T) {
+	t.Run("run --init is idempotent", func(t *testing.T) {
 		dir := t.TempDir()
 		t.Chdir(dir)
 
 		var first bytes.Buffer
-		if code := run(context.Background(), []string{"run", "init"}, &first); code != 0 {
+		if code := run(context.Background(), []string{"run", "--init"}, &first); code != 0 {
 			t.Fatalf("first init: expected exit code 0, got %d", code)
 		}
 
 		var second bytes.Buffer
-		if code := run(context.Background(), []string{"run", "init"}, &second); code != 0 {
+		if code := run(context.Background(), []string{"run", "--init"}, &second); code != 0 {
 			t.Fatalf("second init: expected exit code 0, got %d", code)
 		}
 		if !strings.Contains(second.String(), "Runfile already exists") {
@@ -206,10 +207,10 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
-	for _, name := range []string{"doc", "docs"} {
-		t.Run("run "+name+" prints the reference", func(t *testing.T) {
+	for _, flag := range []string{"--doc", "--docs"} {
+		t.Run("run "+flag+" prints the reference", func(t *testing.T) {
 			var out bytes.Buffer
-			if code := run(context.Background(), []string{"run", name}, &out); code != 0 {
+			if code := run(context.Background(), []string{"run", flag}, &out); code != 0 {
 				t.Fatalf("expected exit code 0, got %d", code)
 			}
 
@@ -220,12 +221,61 @@ func TestRunCommand(t *testing.T) {
 		})
 	}
 
+	t.Run("--init and --doc cannot be combined", func(t *testing.T) {
+		var out bytes.Buffer
+		if code := run(context.Background(), []string{"run", "--init", "--doc"}, &out); code != 1 {
+			t.Fatalf("expected exit code 1, got %d", code)
+		}
+	})
+
 	t.Run("running with no arguments prints help and succeeds", func(t *testing.T) {
 		var out bytes.Buffer
 		if code := run(context.Background(), []string{"run"}, &out); code != 0 {
 			t.Fatalf("expected exit code 0, got %d", code)
 		}
 	})
+}
+
+func TestBuiltinFlagsDoNotShadowTaskNames(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "ran.txt")
+	path := filepath.Join(dir, "Runfile.yml")
+
+	fixture := fmt.Sprintf(`
+tasks:
+  init:
+    cmd:
+      - echo init >> %[1]q
+  doc:
+    cmd:
+      - echo doc >> %[1]q
+  docs:
+    cmd:
+      - echo docs >> %[1]q
+`, marker)
+
+	if err := os.WriteFile(path, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("failed to write fixture Runfile: %v", err)
+	}
+
+	for _, task := range []string{"init", "doc", "docs"} {
+		t.Run("task named "+task+" runs normally", func(t *testing.T) {
+			var out bytes.Buffer
+			if code := run(context.Background(), []string{"run", "-f", path, task}, &out); code != 0 {
+				t.Fatalf("expected exit code 0, got %d", code)
+			}
+		})
+	}
+
+	got, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatalf("failed to read marker file: %v", err)
+	}
+
+	want := "init\ndoc\ndocs\n"
+	if string(got) != want {
+		t.Fatalf("expected tasks to run, got marker contents %q", got)
+	}
 }
 
 func TestRunCommandExitCodes(t *testing.T) {
@@ -334,7 +384,8 @@ func TestRunfileDocsCoverCorePatterns(t *testing.T) {
 		"required: true",
 		"run: ",
 		"shell:",
-		"run init",
+		"run --init",
+		"run --doc",
 	}
 
 	for _, section := range sections {
