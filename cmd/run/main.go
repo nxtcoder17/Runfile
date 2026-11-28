@@ -236,16 +236,24 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 				// return generateShellCompletion(ctx, c.Root().Writer, runfilePath)
 			}
 
-			if c.NArg() == 0 {
-				c.Command("help").Run(ctx, nil)
-				return nil
-			}
-
 			kv := make(map[string]string)
 
 			// INFO: for supporting flags that have been suffixed post arguments
-			args := make([]string, 0, len(c.Args().Slice()))
+			positional := make([]string, 0, len(c.Args().Slice()))
+			passthrough := make([]string, 0)
+			afterDashDash := false
+
 			for _, arg := range c.Args().Slice() {
+				if arg == "--" {
+					afterDashDash = true
+					continue
+				}
+
+				if afterDashDash {
+					passthrough = append(passthrough, arg)
+					continue
+				}
+
 				if arg == "--debug" {
 					debug = true
 					continue
@@ -257,8 +265,20 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 					continue
 				}
 
-				args = append(args, arg)
+				positional = append(positional, arg)
 			}
+
+			if len(positional) == 0 {
+				c.Command("help").Run(ctx, nil)
+				return nil
+			}
+
+			if len(positional) > 1 {
+				return fmt.Errorf("unexpected argument %q: pass raw arguments after -- (e.g. run %s -- %s)", positional[1], positional[0], positional[1])
+			}
+
+			task := positional[0]
+			taskArgs := passthrough
 
 			if parallel && watch {
 				return fmt.Errorf("parallel and watch can't be set together")
@@ -274,7 +294,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 				return err
 			}
 
-			if err := runfile.RunTask(ctx, runfilePath, args[0], kv); err != nil {
+			if err := runfile.RunTask(ctx, runfilePath, task, kv, taskArgs); err != nil {
 				return err
 			}
 

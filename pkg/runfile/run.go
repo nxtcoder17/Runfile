@@ -13,7 +13,7 @@ type Context struct {
 	RunfilePath string
 }
 
-func RunTask(ctx context.Context, runfile string, task string, envOverrides map[string]string) error {
+func RunTask(ctx context.Context, runfile string, task string, envOverrides map[string]string, args []string) error {
 	slog.Debug("[run-task] START", "task", task)
 	defer slog.Debug("[run-task] FINISH", "task", task)
 	r, err := resolver.Load(ctx, runfile)
@@ -22,5 +22,5 @@ func RunTask(ctx context.Context, runfile string, task string, envOverrides map[
 	}
 
 	maps.Copy(r.Env, envOverrides)
-	return r.RunTask(ctx, task)
+	return r.RunTask(ctx, task, args)
 }
