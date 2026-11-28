@@ -1,0 +1,15 @@
+# `run help includes` to include other files
+#
+# includes:
+#   file1: 
+#     runfile: ./run1/Runfile
+#     # dir: ../
+#   run2: 
+#     runfile: ./run2/Runfile
+
+tasks:
+  hello:
+    env:
+      k1: v1
+    cmd:
+      - echo HELLO
