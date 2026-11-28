@@ -5,6 +5,13 @@ packages:
   - go
   - pre-commit
   - gotestfmt
+  - name: opencode
+    sources:
+      linux/amd64:
+        url: https://opencode.ai/update/api/latest/cli/opencode/opencode-linux-x64.tar.gz
+      linux/arm64:
+        url: https://opencode.ai/update/api/latest/cli/opencode/opencode-linux-arm64.tar.gz
+        sha256: sha256-v40Y3ehyJGKTQf85jnbHwXIWubQGr/xyi2waXBNqv5M=
 
 builds:
   runfile:

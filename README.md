@@ -34,6 +34,22 @@ go install github.com/nxtcoder17/runfile/cmd/run@latest
 
 Create a `Runfile` in the root of your project, and add tasks to it.
 
+You can also scaffold one in the current directory:
+
+```bash
+run init
+```
+
+This creates a `Runfile.yml` with a sample task, unless a Runfile already exists in the current directory.
+
+### Documentation in the terminal
+
+```bash
+run doc
+```
+
+Prints the full Runfile reference with copy-paste examples for tasks, env, dotenv, shells, includes, watch mode, parallel and interactive tasks.
+
 ### Examples
 
 1. simple tasks

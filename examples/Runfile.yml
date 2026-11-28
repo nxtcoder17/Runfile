@@ -51,14 +51,14 @@ tasks:
         env:
           k4:
             sh: echo "the value came from shell execution"
-      # - |+
-      #   import secrets
-      #   import os
-      #   import time
-      #   # print("key_id from env: ", os.environ['key_id'])
-      #   # time.sleep(2)
-      #   print("hello from clean")
-      #   print(secrets.token_hex(32))
+      - |+
+        import secrets
+        import os
+        import time
+        # print("key_id from env: ", os.environ['key_id'])
+        time.sleep(2)
+        print("hello from clean")
+        print(secrets.token_hex(32))
 
   laundry:
     name: laundry
@@ -123,6 +123,14 @@ tasks:
     cmd:
       - run: first-and-second
       - echo "Hello World"
+
+  parallel-bash-commands:
+    parallel: true
+    cmd:
+      - echo HELLO
+      - |+
+        sleep 1
+        echo WORLD
 
   node:
     interactive: true

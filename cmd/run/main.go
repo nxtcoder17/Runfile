@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -34,6 +35,12 @@ var shellCompletionZSH string
 //go:embed completions/run.ps
 var shellCompletionPS string
 
+//go:embed Runfile.template.yml
+var runfileTemplate []byte
+
+//go:embed Runfile.docs.md
+var runfileDocs string
+
 func main() {
 	if Version == "" {
 		Version = fmt.Sprintf("nightly | %s", time.Now().Format(time.RFC3339))
@@ -53,9 +60,17 @@ func main() {
 		}
 	}
 
+	ctx, cf := signal.NotifyContext(context.TODO(), syscall.SIGINT, syscall.SIGTERM)
+	defer cf()
+
+	os.Exit(run(ctx, os.Args, os.Stdout))
+}
+
+func run(ctx context.Context, args []string, stdout io.Writer) int {
 	cmd := cli.Command{
 		Name:        "run",
 		Version:     Version,
+		Writer:      stdout,
 		Description: "A simple task runner",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
@@ -149,6 +164,7 @@ func main() {
 			},
 			{
 				Name:                  "init",
+				Usage:                 "scaffold a Runfile in the current directory",
 				EnableShellCompletion: false,
 				Action: func(ctx context.Context, c *cli.Command) error {
 					dir, err := os.Getwd()
@@ -156,20 +172,39 @@ func main() {
 						return err
 					}
 
-					_, err = getRunfilePath(dir)
-					if err == nil {
-						slog.Info("Runfile already exists in current directory")
-						return nil
+					runfilePath, created, err := initRunfile(dir)
+					if err != nil {
+						return err
 					}
 
-					// TODO: implement init command to create a sample Runfile
-					slog.Info("init command not yet implemented")
+					if created {
+						fmt.Fprintf(c.Writer, "Created %s\n", runfilePath)
+					} else {
+						fmt.Fprintf(c.Writer, "Runfile already exists: %s\n", runfilePath)
+					}
+
+					return nil
+				},
+			},
+			{
+				Name:                  "doc",
+				Aliases:               []string{"docs"},
+				Usage:                 "print the Runfile reference and copy-paste examples",
+				EnableShellCompletion: false,
+				Action: func(ctx context.Context, c *cli.Command) error {
+					fmt.Fprint(c.Writer, runfileDocs)
 					return nil
 				},
 			},
 		},
 
 		Suggest: true,
+
+		// Errors are returned to run(), which decides the process exit code.
+		// Without this, cli would call os.Exit itself for *exec.ExitError
+		// (it satisfies cli.ExitCoder).
+		ExitErrHandler: func(ctx context.Context, cmd *cli.Command, err error) {},
+
 		Action: func(ctx context.Context, c *cli.Command) error {
 			parallel := c.Bool("parallel")
 			watch := c.Bool("watch")
@@ -231,24 +266,47 @@ func main() {
 		},
 	}
 
-	ctx, cf := signal.NotifyContext(context.TODO(), syscall.SIGINT, syscall.SIGTERM)
-	defer cf()
+	for _, sub := range cmd.Commands {
+		sub.Writer = stdout
+	}
 
-	go func() {
-		<-ctx.Done()
-		cf()
-	}()
+	if err := cmd.Run(ctx, args); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return 130
+		}
 
-	if err := cmd.Run(ctx, os.Args); err != nil {
 		if err2, ok := err.(*errors.Error); ok {
 			slog.Error("failed to run task", err2.AsKeyValues()...)
-			return
+		} else {
+			slog.Error("failed to run task", "err", err)
 		}
-		slog.Error("failed to run task", "err", err)
+
+		return 1
 	}
+
+	return 0
 }
 
 var ErrRunfileNotFound = fmt.Errorf("failed to locate your nearest Runfile")
+
+// initRunfile scaffolds a Runfile.yml in dir. It reports whether a new file was
+// created; when a Runfile already exists, it returns its path and created=false.
+func initRunfile(dir string) (path string, created bool, err error) {
+	existing, err := getRunfilePath(dir)
+	switch {
+	case err == nil:
+		return existing, false, nil
+	case !errors.Is(err, ErrRunfileNotFound):
+		return "", false, err
+	}
+
+	runfilePath := filepath.Join(dir, "Runfile.yml")
+	if err := os.WriteFile(runfilePath, runfileTemplate, 0o644); err != nil {
+		return "", false, errors.New("failed to write Runfile template").Wrap(err)
+	}
+
+	return runfilePath, true, nil
+}
 
 func getRunfilePath(dir string) (string, error) {
 	runfileNames := []string{
