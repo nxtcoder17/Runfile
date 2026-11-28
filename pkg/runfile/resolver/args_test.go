@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestCommandArgs(t *testing.T) {
+func TestCommandArgs_Argv(t *testing.T) {
 	tests := []struct {
 		name     string
 		shell    []string
@@ -14,34 +14,34 @@ func TestCommandArgs(t *testing.T) {
 		expected []string
 	}{
 		{
-			name:     "when there are no CLI args, no placeholder must be added",
+			name:     "no_cli_args_no_placeholder",
 			shell:    []string{"bash", "-c"},
 			cmd:      "echo hi",
 			expected: []string{"-c", "echo hi"},
 		},
 		{
-			name:     "when shell is POSIX, a $0 placeholder must be inserted",
+			name:     "posix_shell_inserts_placeholder",
 			shell:    []string{"bash", "-c"},
 			cmd:      `echo "$1"`,
 			cliArgs:  []string{"one", "two"},
 			expected: []string{"-c", `echo "$1"`, "bash", "one", "two"},
 		},
 		{
-			name:     "when shell is sh by absolute path, a placeholder must be inserted",
+			name:     "absolute_sh_inserts_placeholder",
 			shell:    []string{"/bin/sh", "-c"},
 			cmd:      "echo hi",
 			cliArgs:  []string{"one"},
 			expected: []string{"-c", "echo hi", "/bin/sh", "one"},
 		},
 		{
-			name:     "when shell is not POSIX, args must be appended without a placeholder",
+			name:     "non_posix_appends_args",
 			shell:    []string{"python", "-c"},
 			cmd:      "import sys; print(sys.argv)",
 			cliArgs:  []string{"one", "two"},
 			expected: []string{"-c", "import sys; print(sys.argv)", "one", "two"},
 		},
 		{
-			name:     "when shell is a custom argv list, args must be appended as-is",
+			name:     "custom_argv_appends_args",
 			shell:    []string{"deno", "eval"},
 			cmd:      "console.log('hi')",
 			cliArgs:  []string{"one"},
@@ -59,8 +59,8 @@ func TestCommandArgs(t *testing.T) {
 	}
 }
 
-func TestSetArgsEnv(t *testing.T) {
-	t.Run("when there are no args, only the count must be set", func(t *testing.T) {
+func TestSetArgsEnv_Export(t *testing.T) {
+	t.Run("no_args_sets_count", func(t *testing.T) {
 		env := map[string]string{"EXISTING": "value"}
 		setArgsEnv(env, nil)
 
@@ -70,7 +70,7 @@ func TestSetArgsEnv(t *testing.T) {
 		}
 	})
 
-	t.Run("when there are args, they must be exposed 1-based with a count", func(t *testing.T) {
+	t.Run("args_exported_one_based", func(t *testing.T) {
 		env := map[string]string{}
 		setArgsEnv(env, []string{"one", "two words"})
 
@@ -85,7 +85,7 @@ func TestSetArgsEnv(t *testing.T) {
 		}
 	})
 
-	t.Run("stale ARG_N values from a parent must be cleared", func(t *testing.T) {
+	t.Run("stale_args_cleared", func(t *testing.T) {
 		env := map[string]string{
 			"ARG_COUNT": "2",
 			"ARG_1":     "old-one",
@@ -105,7 +105,7 @@ func TestSetArgsEnv(t *testing.T) {
 		}
 	})
 
-	t.Run("clearing args must remove stale ARG_N values but keep other env", func(t *testing.T) {
+	t.Run("clear_removes_stale_args", func(t *testing.T) {
 		env := map[string]string{
 			"ARG_COUNT": "2",
 			"ARG_1":     "old-one",
@@ -125,8 +125,8 @@ func TestSetArgsEnv(t *testing.T) {
 	})
 }
 
-func TestParseCommandsWithArgs(t *testing.T) {
-	t.Run("when run has withArgs, they must be preserved in order", func(t *testing.T) {
+func TestParseCommands_WithArgs(t *testing.T) {
+	t.Run("run_with_args_preserved", func(t *testing.T) {
 		cmds, err := parseCommands([]any{
 			map[string]any{"run": "child", "withArgs": []any{"one", "two words"}},
 		})
@@ -144,7 +144,7 @@ func TestParseCommandsWithArgs(t *testing.T) {
 		}
 	})
 
-	t.Run("when withArgs is empty, it must be non-nil to allow clearing", func(t *testing.T) {
+	t.Run("empty_with_args_non_nil", func(t *testing.T) {
 		cmds, err := parseCommands([]any{
 			map[string]any{"run": "child", "withArgs": []any{}},
 		})
@@ -159,7 +159,7 @@ func TestParseCommandsWithArgs(t *testing.T) {
 		}
 	})
 
-	t.Run("when withArgs is absent, it must be nil", func(t *testing.T) {
+	t.Run("absent_with_args_nil", func(t *testing.T) {
 		cmds, err := parseCommands([]any{
 			map[string]any{"run": "child"},
 		})
@@ -171,7 +171,7 @@ func TestParseCommandsWithArgs(t *testing.T) {
 		}
 	})
 
-	t.Run("when withArgs is used with cmd, it must fail", func(t *testing.T) {
+	t.Run("cmd_with_args_rejected", func(t *testing.T) {
 		_, err := parseCommands([]any{
 			map[string]any{"cmd": "echo hi", "withArgs": []any{"one"}},
 		})

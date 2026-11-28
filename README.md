@@ -59,7 +59,8 @@ Named inputs are passed as `KEY=value` environment overrides:
 run deploy REGION=us-east-1
 ```
 
-For forwarding arbitrary arguments to the underlying command, use `--`:
+For forwarding arbitrary arguments to the underlying command, use `--`.
+Everything after the first separator is forwarded unchanged:
 
 ```bash
 run test -- -run TestFoo -count=1

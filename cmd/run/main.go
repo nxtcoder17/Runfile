@@ -67,6 +67,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout io.Writer) int {
+	head, tail, hasSeparator := splitRawArgs(args)
 	cmd := cli.Command{
 		Name:        "run",
 		Version:     Version,
@@ -179,9 +180,9 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 
 		Suggest: true,
 
-		// Errors are returned to run(), which decides the process exit code.
-		// Without this, cli would call os.Exit itself for *exec.ExitError
-		// (it satisfies cli.ExitCoder).
+		// Keep error handling in our hands so failures map to process exit
+		// codes. Without this, cli calls os.Exit itself for *exec.ExitError,
+		// which satisfies cli.ExitCoder.
 		ExitErrHandler: func(ctx context.Context, cmd *cli.Command, err error) {},
 
 		Action: func(ctx context.Context, c *cli.Command) error {
@@ -190,7 +191,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 			}
 
 			if c.Bool("init") {
-				if c.NArg() > 0 {
+				if c.NArg() > 0 || (hasSeparator && len(tail) > 0) {
 					return fmt.Errorf("--init does not accept task arguments")
 				}
 
@@ -214,7 +215,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 			}
 
 			if c.Bool("doc") {
-				if c.NArg() > 0 {
+				if c.NArg() > 0 || (hasSeparator && len(tail) > 0) {
 					return fmt.Errorf("--doc does not accept task arguments")
 				}
 
@@ -236,49 +237,21 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 				// return generateShellCompletion(ctx, c.Root().Writer, runfilePath)
 			}
 
-			kv := make(map[string]string)
-
-			// INFO: for supporting flags that have been suffixed post arguments
-			positional := make([]string, 0, len(c.Args().Slice()))
-			passthrough := make([]string, 0)
-			afterDashDash := false
-
-			for _, arg := range c.Args().Slice() {
-				if arg == "--" {
-					afterDashDash = true
-					continue
-				}
-
-				if afterDashDash {
-					passthrough = append(passthrough, arg)
-					continue
-				}
-
-				if arg == "--debug" {
-					debug = true
-					continue
-				}
-
-				sp := strings.SplitN(arg, "=", 2)
-				if len(sp) == 2 {
-					kv[sp[0]] = sp[1]
-					continue
-				}
-
-				positional = append(positional, arg)
+			inv, err := parseInvocationArgs(c.Args().Slice())
+			if err != nil {
+				return err
 			}
 
-			if len(positional) == 0 {
+			if hasSeparator {
+				inv.args = tail
+			}
+
+			debug = debug || inv.debug
+
+			if inv.task == "" {
 				c.Command("help").Run(ctx, nil)
 				return nil
 			}
-
-			if len(positional) > 1 {
-				return fmt.Errorf("unexpected argument %q: pass raw arguments after -- (e.g. run %s -- %s)", positional[1], positional[0], positional[1])
-			}
-
-			task := positional[0]
-			taskArgs := passthrough
 
 			if parallel && watch {
 				return fmt.Errorf("parallel and watch can't be set together")
@@ -294,7 +267,11 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 				return err
 			}
 
-			if err := runfile.RunTask(ctx, runfilePath, task, kv, taskArgs); err != nil {
+			if err := runfile.RunTask(ctx, runfilePath, runfile.TaskInvocation{
+				Task: inv.task,
+				Env:  inv.env,
+				Args: inv.args,
+			}); err != nil {
 				return err
 			}
 
@@ -306,7 +283,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 		sub.Writer = stdout
 	}
 
-	if err := cmd.Run(ctx, args); err != nil {
+	if err := cmd.Run(ctx, head); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return 130
 		}
@@ -323,10 +300,74 @@ func run(ctx context.Context, args []string, stdout io.Writer) int {
 	return 0
 }
 
+type invocation struct {
+	task  string
+	env   map[string]string
+	args  []string
+	debug bool
+}
+
+// parseInvocationArgs splits post-task arguments into the task name, KEY=value
+// env overrides, and raw arguments. Only the first "--" is a separator; every
+// token after it is forwarded verbatim, including additional "--" tokens.
+func parseInvocationArgs(raw []string) (invocation, error) {
+	inv := invocation{env: make(map[string]string)}
+	positional := make([]string, 0, len(raw))
+	afterSeparator := false
+
+	for _, arg := range raw {
+		if afterSeparator {
+			inv.args = append(inv.args, arg)
+			continue
+		}
+
+		if arg == "--" {
+			afterSeparator = true
+			continue
+		}
+
+		if arg == "--debug" {
+			inv.debug = true
+			continue
+		}
+
+		if key, value, ok := strings.Cut(arg, "="); ok {
+			inv.env[key] = value
+			continue
+		}
+
+		positional = append(positional, arg)
+	}
+
+	if len(positional) == 0 {
+		return inv, nil
+	}
+
+	if len(positional) > 1 {
+		return inv, fmt.Errorf("unexpected argument %q: pass raw arguments after -- (e.g. run %s -- %s)", positional[1], positional[0], positional[1])
+	}
+
+	inv.task = positional[0]
+	return inv, nil
+}
+
+// splitRawArgs separates the first "--" from everything before it. The tail is
+// handed to the task verbatim and never reaches the CLI parser, so tokens such
+// as "-x", "KEY=value", and another "--" cannot be reinterpreted.
+func splitRawArgs(args []string) (head, tail []string, found bool) {
+	for i := 1; i < len(args); i++ {
+		if args[i] == "--" {
+			return args[:i], args[i+1:], true
+		}
+	}
+
+	return args, nil, false
+}
+
 var ErrRunfileNotFound = fmt.Errorf("failed to locate your nearest Runfile")
 
-// initRunfile scaffolds a Runfile.yml in dir. It reports whether a new file was
-// created; when a Runfile already exists, it returns its path and created=false.
+// initRunfile writes the template to dir unless a Runfile already exists.
+// created reports whether a new file was written.
 func initRunfile(dir string) (path string, created bool, err error) {
 	existing, err := getRunfilePath(dir)
 	switch {
