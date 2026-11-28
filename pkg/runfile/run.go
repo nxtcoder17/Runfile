@@ -13,14 +13,20 @@ type Context struct {
 	RunfilePath string
 }
 
-func RunTask(ctx context.Context, runfile string, task string, envOverrides map[string]string, args []string) error {
-	slog.Debug("[run-task] START", "task", task)
-	defer slog.Debug("[run-task] FINISH", "task", task)
+type TaskInvocation struct {
+	Task string
+	Env  map[string]string
+	Args []string
+}
+
+func RunTask(ctx context.Context, runfile string, inv TaskInvocation) error {
+	slog.Debug("[run-task] START", "task", inv.Task)
+	defer slog.Debug("[run-task] FINISH", "task", inv.Task)
 	r, err := resolver.Load(ctx, runfile)
 	if err != nil {
 		return err
 	}
 
-	maps.Copy(r.Env, envOverrides)
-	return r.RunTask(ctx, task, args)
+	maps.Copy(r.Env, inv.Env)
+	return r.RunTask(ctx, inv.Task, inv.Args)
 }

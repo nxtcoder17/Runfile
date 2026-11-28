@@ -271,9 +271,9 @@ type CmdArgs struct {
 func CreateCommand(ctx context.Context, args CmdArgs) *exec.Cmd {
 	shell := args.Shell[0]
 
-	cargs := commandArgs(args.Shell, args.Cmd, args.Args)
+	argv := commandArgs(args.Shell, args.Cmd, args.Args)
 	// #nosec G204 - shell is from a predefined map, command is passed via shell's -c flag
-	c := exec.CommandContext(ctx, shell, cargs...)
+	c := exec.CommandContext(ctx, shell, argv...)
 	c.Dir = args.WorkingDir
 	c.Env = args.Env
 	c.Stdout = args.Stdout
@@ -290,12 +290,12 @@ func CreateCommand(ctx context.Context, args CmdArgs) *exec.Cmd {
 // argv as $1, $2, ... and expect a $0 placeholder first, so one is inserted for
 // POSIX shells. Other interpreters (python, node, ...) already map trailing
 // argv to their own argument list.
-func commandArgs(shell []string, cmd string, cliArgs []string) []string {
-	argv := make([]string, 0, len(shell)+len(cliArgs)+1)
+func commandArgs(shell []string, cmd string, args []string) []string {
+	argv := make([]string, 0, len(shell)+len(args)+1)
 	argv = append(argv, shell[1:]...)
 	argv = append(argv, cmd)
 
-	if len(cliArgs) == 0 {
+	if len(args) == 0 {
 		return argv
 	}
 
@@ -303,7 +303,7 @@ func commandArgs(shell []string, cmd string, cliArgs []string) []string {
 		argv = append(argv, shell[0])
 	}
 
-	return append(argv, cliArgs...)
+	return append(argv, args...)
 }
 
 func isPosixShell(name string) bool {
@@ -441,16 +441,16 @@ func (r *Resolver) createSteps(task *ResolvedTask, args createCommandGroupArgs) 
 				return nil, err
 			}
 
-			subTaskArgs := args.Args
+			taskArgs := args.Args
 			if cmd.WithArgs != nil {
-				subTaskArgs = *cmd.WithArgs
+				taskArgs = *cmd.WithArgs
 			}
 
 			substeps, err := r.createSteps(rt, createCommandGroupArgs{
 				Stdout:    args.Stdout,
 				Stderr:    args.Stderr,
 				Env:       envStore,
-				Args:      subTaskArgs,
+				Args:      taskArgs,
 				Silent:    task.Silent || rt.Silent,
 				TaskTrail: taskTrail,
 			})

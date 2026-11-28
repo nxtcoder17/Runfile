@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestGetRunfilePath(t *testing.T) {
+func TestGetRunfilePath_Lookup(t *testing.T) {
 	tests := []struct {
 		name      string
 		files     []string
@@ -20,31 +20,31 @@ func TestGetRunfilePath(t *testing.T) {
 		errSubstr string
 	}{
 		{
-			name:    "when no Runfile exists, it must return ErrRunfileNotFound",
+			name:    "no_runfile_returns_not_found",
 			wantErr: true,
 		},
 		{
-			name:     "when Runfile exists, it must be found",
+			name:     "runfile_found",
 			files:    []string{"Runfile"},
 			wantFile: "Runfile",
 		},
 		{
-			name:     "when Runfile.yml exists, it must be found",
+			name:     "runfile_yml_found",
 			files:    []string{"Runfile.yml"},
 			wantFile: "Runfile.yml",
 		},
 		{
-			name:     "when Runfile.yaml exists, it must be found",
+			name:     "runfile_yaml_found",
 			files:    []string{"Runfile.yaml"},
 			wantFile: "Runfile.yaml",
 		},
 		{
-			name:     "when multiple Runfiles exist, Runfile must take precedence",
+			name:     "multiple_runfiles_use_runfile",
 			files:    []string{"Runfile.yml", "Runfile", "Runfile.yaml"},
 			wantFile: "Runfile",
 		},
 		{
-			name:      "when Runfile is a directory, it must fail",
+			name:      "runfile_directory_errors",
 			files:     []string{"Runfile/"},
 			wantErr:   true,
 			errSubstr: "is a directory",
@@ -95,8 +95,8 @@ func TestGetRunfilePath(t *testing.T) {
 	}
 }
 
-func TestInitRunfile(t *testing.T) {
-	t.Run("when no Runfile exists, it must create Runfile.yml from the template", func(t *testing.T) {
+func TestInitRunfile_Create(t *testing.T) {
+	t.Run("no_runfile_creates_template", func(t *testing.T) {
 		dir := t.TempDir()
 
 		path, created, err := initRunfile(dir)
@@ -123,7 +123,7 @@ func TestInitRunfile(t *testing.T) {
 
 	existing := []string{"Runfile", "Runfile.yml", "Runfile.yaml"}
 	for _, name := range existing {
-		t.Run("when "+name+" already exists, it must not overwrite it", func(t *testing.T) {
+		t.Run(strings.ToLower(name)+"_exists_not_overwritten", func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, name)
 			original := "tasks:\n  mine:\n    cmd:\n      - echo custom\n"
@@ -158,7 +158,7 @@ func TestInitRunfile(t *testing.T) {
 		})
 	}
 
-	t.Run("when Runfile is a directory, it must fail instead of overwriting", func(t *testing.T) {
+	t.Run("runfile_directory_errors", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := os.Mkdir(filepath.Join(dir, "Runfile"), 0o755); err != nil {
 			t.Fatalf("failed to create directory: %v", err)
@@ -170,8 +170,8 @@ func TestInitRunfile(t *testing.T) {
 	})
 }
 
-func TestRunCommand(t *testing.T) {
-	t.Run("run --init creates a Runfile in the current directory", func(t *testing.T) {
+func TestRunCommand_Builtins(t *testing.T) {
+	t.Run("init_creates_runfile", func(t *testing.T) {
 		dir := t.TempDir()
 		t.Chdir(dir)
 
@@ -189,7 +189,7 @@ func TestRunCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("run --init is idempotent", func(t *testing.T) {
+	t.Run("init_existing_is_idempotent", func(t *testing.T) {
 		dir := t.TempDir()
 		t.Chdir(dir)
 
@@ -208,7 +208,7 @@ func TestRunCommand(t *testing.T) {
 	})
 
 	for _, flag := range []string{"--doc", "--docs"} {
-		t.Run("run "+flag+" prints the reference", func(t *testing.T) {
+		t.Run(strings.TrimPrefix(flag, "--")+"_prints_reference", func(t *testing.T) {
 			var out bytes.Buffer
 			if code := run(context.Background(), []string{"run", flag}, &out); code != 0 {
 				t.Fatalf("expected exit code 0, got %d", code)
@@ -221,14 +221,14 @@ func TestRunCommand(t *testing.T) {
 		})
 	}
 
-	t.Run("--init and --doc cannot be combined", func(t *testing.T) {
+	t.Run("init_and_doc_together_rejected", func(t *testing.T) {
 		var out bytes.Buffer
 		if code := run(context.Background(), []string{"run", "--init", "--doc"}, &out); code != 1 {
 			t.Fatalf("expected exit code 1, got %d", code)
 		}
 	})
 
-	t.Run("running with no arguments prints help and succeeds", func(t *testing.T) {
+	t.Run("no_args_prints_help", func(t *testing.T) {
 		var out bytes.Buffer
 		if code := run(context.Background(), []string{"run"}, &out); code != 0 {
 			t.Fatalf("expected exit code 0, got %d", code)
@@ -236,7 +236,7 @@ func TestRunCommand(t *testing.T) {
 	})
 }
 
-func TestBuiltinFlagsDoNotShadowTaskNames(t *testing.T) {
+func TestRunCommand_BuiltinNames_RunUserTasks(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "ran.txt")
 	path := filepath.Join(dir, "Runfile.yml")
@@ -259,7 +259,7 @@ tasks:
 	}
 
 	for _, task := range []string{"init", "doc", "docs"} {
-		t.Run("task named "+task+" runs normally", func(t *testing.T) {
+		t.Run(task+"_task_runs", func(t *testing.T) {
 			var out bytes.Buffer
 			if code := run(context.Background(), []string{"run", "-f", path, task}, &out); code != 0 {
 				t.Fatalf("expected exit code 0, got %d", code)
@@ -278,7 +278,7 @@ tasks:
 	}
 }
 
-func TestTaskArguments(t *testing.T) {
+func TestRunCommand_RawArgs(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "Runfile.yml")
 	dumpFile := filepath.Join(dir, "dump.txt")
@@ -318,37 +318,57 @@ tasks:
 		expect string
 	}{
 		{
-			name:   "everything after -- is a raw argument",
+			name:   "after_separator_forwards_args",
 			args:   []string{"dump", "--", "one", "two"},
 			expect: "one|two|2|one|two|2\n",
 		},
 		{
-			name:   "KEY=value stays an env override and is not an argument",
+			name:   "env_override_before_separator",
 			args:   []string{"dump", "REGION=us-east-1", "--", "one", "two"},
 			expect: "one|two|2|one|two|2\n",
 		},
 		{
-			name:   "KEY=value after -- is a literal argument",
+			name:   "env_override_after_separator_is_raw",
 			args:   []string{"dump", "--", "k=v"},
 			expect: "k=v||1|k=v||1\n",
 		},
 		{
-			name:   "--debug after -- is a literal argument",
+			name:   "debug_after_separator_is_raw",
 			args:   []string{"dump", "--", "--debug"},
 			expect: "--debug||1|--debug||1\n",
 		},
 		{
-			name:   "flag-like args after -- are literal arguments",
+			name:   "flag_like_args_after_separator",
 			args:   []string{"dump", "--", "--verbose", "-x"},
 			expect: "--verbose|-x|2|--verbose|-x|2\n",
 		},
 		{
-			name:   "invoked tasks inherit raw arguments",
+			name:   "literal_separator_forwarded",
+			args:   []string{"dump", "--", "--"},
+			expect: "--||1|--||1\n",
+		},
+		{
+			name:   "multiple_separators_forwarded",
+			args:   []string{"dump", "--", "--", "--verbose"},
+			expect: "--|--verbose|2|--|--verbose|2\n",
+		},
+		{
+			name:   "mixed_tokens_after_separator_raw",
+			args:   []string{"dump", "A=1", "--debug", "--", "B=2", "--", "--flag"},
+			expect: "B=2|--|3|B=2|--|3\n",
+		},
+		{
+			name:   "empty_arg_preserved",
+			args:   []string{"dump", "--", ""},
+			expect: "||1|||1\n",
+		},
+		{
+			name:   "invoked_task_inherits_args",
 			args:   []string{"parent", "--", "one", "two"},
 			expect: "one|two|2|one|two|2\n",
 		},
 		{
-			name:   "when no arguments are given, positional params are empty",
+			name:   "no_args_empty",
 			args:   []string{"dump"},
 			expect: "||0|||0\n",
 		},
@@ -372,14 +392,14 @@ tasks:
 		})
 	}
 
-	t.Run("bare tokens are rejected in favor of --", func(t *testing.T) {
+	t.Run("bare_token_rejected", func(t *testing.T) {
 		var out bytes.Buffer
 		if code := run(context.Background(), []string{"run", "-f", path, "dump", "one", "two"}, &out); code != 1 {
 			t.Fatalf("expected exit code 1, got %d", code)
 		}
 	})
 
-	t.Run("KEY=value overrides are still exported to the task env", func(t *testing.T) {
+	t.Run("env_override_exported", func(t *testing.T) {
 		if err := os.Remove(envFile); err != nil && !os.IsNotExist(err) {
 			t.Fatalf("failed to reset env file: %v", err)
 		}
@@ -399,7 +419,7 @@ tasks:
 	})
 }
 
-func TestWithArgs(t *testing.T) {
+func TestRunCommand_WithArgs(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "Runfile.yml")
 	dumpFile := filepath.Join(dir, "dump.txt")
@@ -423,6 +443,11 @@ tasks:
     cmd:
       - run: dump
         withArgs: []
+
+  literal-dash:
+    cmd:
+      - run: dump
+        withArgs: ["--"]
 
   with-env:
     cmd:
@@ -451,27 +476,32 @@ tasks:
 		expect string
 	}{
 		{
-			name:   "withArgs passes explicit raw arguments to the child",
+			name:   "explicit_args_forwarded",
 			args:   []string{"explicit"},
 			expect: "one two words|2|one|\n",
 		},
 		{
-			name:   "withArgs replaces inherited arguments",
+			name:   "replaces_inherited_args",
 			args:   []string{"explicit", "--", "ignored"},
 			expect: "one two words|2|one|\n",
 		},
 		{
-			name:   "without withArgs, raw arguments are inherited",
+			name:   "absent_inherits_args",
 			args:   []string{"inherited", "--", "a", "b"},
 			expect: "a b|2|a|\n",
 		},
 		{
-			name:   "an empty withArgs clears inherited arguments",
+			name:   "empty_clears_args",
 			args:   []string{"cleared", "--", "a", "b"},
 			expect: "|0||\n",
 		},
 		{
-			name:   "withArgs composes with command env overrides",
+			name:   "literal_separator_forwarded",
+			args:   []string{"literal-dash"},
+			expect: "--|1|--|\n",
+		},
+		{
+			name:   "composes_with_env",
 			args:   []string{"with-env", "--", "ignored"},
 			expect: "x|1|x|us\n",
 		},
@@ -499,7 +529,7 @@ tasks:
 		})
 	}
 
-	t.Run("withArgs on a cmd object is rejected", func(t *testing.T) {
+	t.Run("cmd_object_rejected", func(t *testing.T) {
 		var out bytes.Buffer
 		if code := run(context.Background(), []string{"run", "-f", path, "invalid"}, &out); code != 1 {
 			t.Fatalf("expected exit code 1, got %d", code)
@@ -507,7 +537,7 @@ tasks:
 	})
 }
 
-func TestRunCommandExitCodes(t *testing.T) {
+func TestRunCommand_ExitCodes(t *testing.T) {
 	const fixture = `
 tasks:
   ok:
@@ -547,32 +577,32 @@ tasks:
 		want int
 	}{
 		{
-			name: "successful task exits 0",
+			name: "success_exits_0",
 			args: []string{"run", "-f", path, "ok"},
 			want: 0,
 		},
 		{
-			name: "failing command exits 1",
+			name: "failing_command_exits_1",
 			args: []string{"run", "-f", path, "fail"},
 			want: 1,
 		},
 		{
-			name: "unknown task exits 1",
+			name: "unknown_task_exits_1",
 			args: []string{"run", "-f", path, "no-such-task"},
 			want: 1,
 		},
 		{
-			name: "missing required env exits 1",
+			name: "missing_required_env_exits_1",
 			args: []string{"run", "-f", path, "required"},
 			want: 1,
 		},
 		{
-			name: "missing Runfile exits 1",
+			name: "missing_runfile_exits_1",
 			args: []string{"run", "-f", filepath.Join(dir, "missing.yml"), "ok"},
 			want: 1,
 		},
 		{
-			name: "canceled context exits 130",
+			name: "canceled_context_exits_130",
 			args: []string{"run", "-f", path, "slow"},
 			ctx:  canceledContext(),
 			want: 130,
@@ -600,7 +630,7 @@ func canceledContext() context.Context {
 	return ctx
 }
 
-func TestRunfileDocsCoverCorePatterns(t *testing.T) {
+func TestRunfileDocs_CorePatterns(t *testing.T) {
 	sections := []string{
 		"# Runfile Reference",
 		"## Where Runfile looks for tasks",

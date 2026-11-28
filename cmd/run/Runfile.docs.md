@@ -310,7 +310,7 @@ tasks:
 
 `run unit -- ignored` still runs `test` with `-run Unit` only, because
 `withArgs` replaces inherited arguments. Use `withArgs: []` to clear them
-completely.
+completely. Values are literal, so `withArgs: ["--"]` passes a literal `--`.
 
 ### Run a command with extra env
 
@@ -507,10 +507,12 @@ run test -- -run TestFoo -count=1
 run build -- --watch
 ```
 
-Everything after `--` is passed verbatim to every command in the task. Bare
-tokens after the task name are rejected, so `run task arg` is an error; use
-`run task -- arg`. Arguments that look like `run`'s own flags (including
-`--debug`) must also come after `--`.
+Everything after the **first** `--` is passed verbatim to every command in the
+task. Only the first `--` is a separator: later `--` tokens, `KEY=value` pairs,
+and flag-looking values are ordinary arguments. Nothing after the separator is
+interpreted by `run` itself. Bare tokens after the task name are rejected, so
+`run task arg` is an error; use `run task -- arg`. Arguments that look like
+`run`'s own flags (including `--debug`) must also come after `--`.
 
 For shell tasks, raw arguments are available as positional parameters:
 
