@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +35,7 @@ type Command struct {
 	Text        string
 	IsRunTarget bool
 	Env         map[string]any
+	WithArgs    *[]string
 }
 
 type ResolvedTask struct {
@@ -88,7 +91,7 @@ func (r *Resolver) GetTask(name string) (*ResolvedTask, error) {
 	}, nil
 }
 
-func (r *Resolver) RunTask(ctx context.Context, name string) error {
+func (r *Resolver) RunTask(ctx context.Context, name string, args []string) error {
 	rt, err := r.GetTask(name)
 	if err != nil {
 		return err
@@ -99,6 +102,7 @@ func (r *Resolver) RunTask(ctx context.Context, name string) error {
 	steps, err := r.createSteps(rt, createCommandGroupArgs{
 		Stdout: lw,
 		Stderr: lw,
+		Args:   args,
 	})
 	if err != nil {
 		return err
@@ -210,7 +214,7 @@ func parseCommands(commands []any) ([]*Command, error) {
 					return nil, errors.New("failed to unmarshal command into json command").Wrap(err).KV("b", b)
 				}
 
-				cmd := &Command{Env: jsonCmd.Env}
+				cmd := &Command{Env: jsonCmd.Env, WithArgs: jsonCmd.WithArgs}
 
 				switch {
 				case jsonCmd.Run != nil:
@@ -234,6 +238,11 @@ func parseCommands(commands []any) ([]*Command, error) {
 						return nil, errors.New("either 'run' or 'cmd' key, must be specified when setting command in json format")
 					}
 				}
+
+				if cmd.WithArgs != nil && !cmd.IsRunTarget {
+					return nil, errors.New("'withArgs' is only valid with a 'run' command").KV("cmd", c)
+				}
+
 				result = append(result, cmd)
 			}
 		default:
@@ -249,6 +258,7 @@ func parseCommands(commands []any) ([]*Command, error) {
 type CmdArgs struct {
 	Shell      []string
 	Env        []string // [key=value, key=value, ...]
+	Args       []string
 	WorkingDir string
 
 	Cmd string
@@ -261,7 +271,7 @@ type CmdArgs struct {
 func CreateCommand(ctx context.Context, args CmdArgs) *exec.Cmd {
 	shell := args.Shell[0]
 
-	cargs := append(args.Shell[1:], args.Cmd)
+	cargs := commandArgs(args.Shell, args.Cmd, args.Args)
 	// #nosec G204 - shell is from a predefined map, command is passed via shell's -c flag
 	c := exec.CommandContext(ctx, shell, cargs...)
 	c.Dir = args.WorkingDir
@@ -274,6 +284,71 @@ func CreateCommand(ctx context.Context, args CmdArgs) *exec.Cmd {
 	}
 
 	return c
+}
+
+// commandArgs builds the argv for `shell -c <cmd> ...`. Shells expose trailing
+// argv as $1, $2, ... and expect a $0 placeholder first, so one is inserted for
+// POSIX shells. Other interpreters (python, node, ...) already map trailing
+// argv to their own argument list.
+func commandArgs(shell []string, cmd string, cliArgs []string) []string {
+	argv := make([]string, 0, len(shell)+len(cliArgs)+1)
+	argv = append(argv, shell[1:]...)
+	argv = append(argv, cmd)
+
+	if len(cliArgs) == 0 {
+		return argv
+	}
+
+	if isPosixShell(shell[0]) {
+		argv = append(argv, shell[0])
+	}
+
+	return append(argv, cliArgs...)
+}
+
+func isPosixShell(name string) bool {
+	switch filepath.Base(name) {
+	case "sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "posh", "yash":
+		return true
+	}
+	return false
+}
+
+// setArgsEnv exposes raw CLI arguments as environment variables for
+// interpreters that don't forward trailing argv to the command. Numbering is
+// 1-based to match shell positional parameters. ARG_* is a reserved namespace:
+// stale values inherited from a parent invocation are cleared first.
+func setArgsEnv(env map[string]string, args []string) {
+	for key := range env {
+		if key == "ARG_COUNT" || isArgIndexVar(key) {
+			delete(env, key)
+		}
+	}
+
+	env["ARG_COUNT"] = strconv.Itoa(len(args))
+	for i, arg := range args {
+		env[fmt.Sprintf("ARG_%d", i+1)] = arg
+	}
+}
+
+func isArgIndexVar(key string) bool {
+	const prefix = "ARG_"
+	if !strings.HasPrefix(key, prefix) {
+		return false
+	}
+
+	suffix := key[len(prefix):]
+	if suffix == "" {
+		return false
+	}
+
+	for _, r := range suffix {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+
+	return true
 }
 
 func printCommand(w *writer.LogWriter, prefix, lang, cmd string) {
@@ -321,6 +396,7 @@ type createCommandGroupArgs struct {
 	Stdout    *writer.LogWriter
 	Stderr    *writer.LogWriter
 	Env       map[string]string
+	Args      []string
 	Silent    bool
 	TaskTrail []string
 }
@@ -353,6 +429,8 @@ func (r *Resolver) createSteps(task *ResolvedTask, args createCommandGroupArgs) 
 			}
 		}
 
+		setArgsEnv(envStore, args.Args)
+
 		if cmd.IsRunTarget {
 			if cycle := appendCycle(taskTrail, cmd.Text); cycle != nil {
 				return nil, errors.New("Circular Task Dependency").KV("cycle", strings.Join(cycle, " -> "))
@@ -363,10 +441,16 @@ func (r *Resolver) createSteps(task *ResolvedTask, args createCommandGroupArgs) 
 				return nil, err
 			}
 
+			subTaskArgs := args.Args
+			if cmd.WithArgs != nil {
+				subTaskArgs = *cmd.WithArgs
+			}
+
 			substeps, err := r.createSteps(rt, createCommandGroupArgs{
 				Stdout:    args.Stdout,
 				Stderr:    args.Stderr,
 				Env:       envStore,
+				Args:      subTaskArgs,
 				Silent:    task.Silent || rt.Silent,
 				TaskTrail: taskTrail,
 			})
@@ -394,6 +478,7 @@ func (r *Resolver) createSteps(task *ResolvedTask, args createCommandGroupArgs) 
 			return CreateCommand(c, CmdArgs{
 				Shell:      task.Shell,
 				Env:        fn.ToEnviron(envStore),
+				Args:       args.Args,
 				Cmd:        cmd.Text,
 				WorkingDir: task.Dir,
 				Stdout:     args.Stdout.WithPrefix(logPrefix),

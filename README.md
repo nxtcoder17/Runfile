@@ -9,6 +9,7 @@ I decided to build my version of it, accounting the experiences that i want to s
 
 - [x] Run tasks (commands)
 - [x] Run tasks with Key-Value environment variables
+- [x] Pass raw CLI arguments to tasks (`run <task> -- ...`)
 - [x] Run tasks with dynamic environment variables (referencing values by shell execution)
 - [x] Run tasks with dotenv files as their environment variables
 - [x] Importing tasks from different working directory (must in a monorepo) [reference](https://taskfile.dev/reference/schema/#task)
@@ -49,6 +50,39 @@ run --doc
 ```
 
 Prints the full Runfile reference with copy-paste examples for tasks, env, dotenv, shells, includes, watch mode, parallel and interactive tasks.
+
+### Passing arguments
+
+Named inputs are passed as `KEY=value` environment overrides:
+
+```bash
+run deploy REGION=us-east-1
+```
+
+For forwarding arbitrary arguments to the underlying command, use `--`:
+
+```bash
+run test -- -run TestFoo -count=1
+```
+
+```yaml
+tasks:
+  test:
+    cmd:
+      - go test ./... "$@"
+```
+
+A `run:` call can override inherited raw arguments with `withArgs:`:
+
+```yaml
+tasks:
+  unit:
+    cmd:
+      - run: test
+        withArgs: ["-run", "TestFoo"]
+```
+
+See `run --doc` for `$@`, `ARG_*`, and passing arguments to invoked tasks.
 
 ### Examples
 

@@ -65,4 +65,7 @@ type CommandObject struct {
 	Run     *string        `json:"run" yaml:"run"`
 	Command *string        `json:"cmd" yaml:"cmd"`
 	Env     map[string]any `json:"env" yaml:"env"`
+	// WithArgs replaces the raw CLI arguments passed to the invoked task.
+	// A non-nil empty list clears inherited arguments.
+	WithArgs *[]string `json:"withArgs,omitempty" yaml:"withArgs,omitempty"`
 }

@@ -278,6 +278,235 @@ tasks:
 	}
 }
 
+func TestTaskArguments(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "Runfile.yml")
+	dumpFile := filepath.Join(dir, "dump.txt")
+	envFile := filepath.Join(dir, "env.txt")
+
+	fixture := `
+tasks:
+  dump:
+    cmd:
+      - 'printf "%s|%s|%s|%s|%s|%s\n" "$1" "$2" "$#" "$ARG_1" "$ARG_2" "$ARG_COUNT" >> dump.txt'
+
+  parent:
+    cmd:
+      - run: dump
+
+  envdump:
+    cmd:
+      - 'echo "$REGION" >> env.txt'
+`
+
+	if err := os.WriteFile(path, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("failed to write fixture Runfile: %v", err)
+	}
+
+	readDump := func(t *testing.T) string {
+		t.Helper()
+		b, err := os.ReadFile(dumpFile)
+		if err != nil {
+			t.Fatalf("failed to read dump file: %v", err)
+		}
+		return string(b)
+	}
+
+	tests := []struct {
+		name   string
+		args   []string
+		expect string
+	}{
+		{
+			name:   "everything after -- is a raw argument",
+			args:   []string{"dump", "--", "one", "two"},
+			expect: "one|two|2|one|two|2\n",
+		},
+		{
+			name:   "KEY=value stays an env override and is not an argument",
+			args:   []string{"dump", "REGION=us-east-1", "--", "one", "two"},
+			expect: "one|two|2|one|two|2\n",
+		},
+		{
+			name:   "KEY=value after -- is a literal argument",
+			args:   []string{"dump", "--", "k=v"},
+			expect: "k=v||1|k=v||1\n",
+		},
+		{
+			name:   "--debug after -- is a literal argument",
+			args:   []string{"dump", "--", "--debug"},
+			expect: "--debug||1|--debug||1\n",
+		},
+		{
+			name:   "flag-like args after -- are literal arguments",
+			args:   []string{"dump", "--", "--verbose", "-x"},
+			expect: "--verbose|-x|2|--verbose|-x|2\n",
+		},
+		{
+			name:   "invoked tasks inherit raw arguments",
+			args:   []string{"parent", "--", "one", "two"},
+			expect: "one|two|2|one|two|2\n",
+		},
+		{
+			name:   "when no arguments are given, positional params are empty",
+			args:   []string{"dump"},
+			expect: "||0|||0\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := os.Remove(dumpFile); err != nil && !os.IsNotExist(err) {
+				t.Fatalf("failed to reset dump file: %v", err)
+			}
+
+			runArgs := append([]string{"run", "-f", path}, tt.args...)
+			var out bytes.Buffer
+			if code := run(context.Background(), runArgs, &out); code != 0 {
+				t.Fatalf("expected exit code 0, got %d", code)
+			}
+
+			if got := readDump(t); got != tt.expect {
+				t.Fatalf("expected %q, got %q", tt.expect, got)
+			}
+		})
+	}
+
+	t.Run("bare tokens are rejected in favor of --", func(t *testing.T) {
+		var out bytes.Buffer
+		if code := run(context.Background(), []string{"run", "-f", path, "dump", "one", "two"}, &out); code != 1 {
+			t.Fatalf("expected exit code 1, got %d", code)
+		}
+	})
+
+	t.Run("KEY=value overrides are still exported to the task env", func(t *testing.T) {
+		if err := os.Remove(envFile); err != nil && !os.IsNotExist(err) {
+			t.Fatalf("failed to reset env file: %v", err)
+		}
+
+		var out bytes.Buffer
+		if code := run(context.Background(), []string{"run", "-f", path, "envdump", "REGION=eu-west-1"}, &out); code != 0 {
+			t.Fatalf("expected exit code 0, got %d", code)
+		}
+
+		b, err := os.ReadFile(envFile)
+		if err != nil {
+			t.Fatalf("failed to read env file: %v", err)
+		}
+		if got := string(b); got != "eu-west-1\n" {
+			t.Fatalf("expected env override to be exported, got %q", got)
+		}
+	})
+}
+
+func TestWithArgs(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "Runfile.yml")
+	dumpFile := filepath.Join(dir, "dump.txt")
+
+	fixture := `
+tasks:
+  dump:
+    cmd:
+      - 'printf "%s|%s|%s|%s\n" "$*" "$ARG_COUNT" "$ARG_1" "$RUNFILE_TEST_REGION" >> dump.txt'
+
+  explicit:
+    cmd:
+      - run: dump
+        withArgs: ["one", "two words"]
+
+  inherited:
+    cmd:
+      - run: dump
+
+  cleared:
+    cmd:
+      - run: dump
+        withArgs: []
+
+  with-env:
+    cmd:
+      - run: dump
+        env:
+          RUNFILE_TEST_REGION: us
+        withArgs: ["x"]
+
+  invalid:
+    cmd:
+      - cmd: echo hi
+        withArgs: ["x"]
+`
+
+	if err := os.WriteFile(path, []byte(fixture), 0o644); err != nil {
+		t.Fatalf("failed to write fixture Runfile: %v", err)
+	}
+
+	if err := os.Unsetenv("RUNFILE_TEST_REGION"); err != nil {
+		t.Fatalf("failed to unset env: %v", err)
+	}
+
+	tests := []struct {
+		name   string
+		args   []string
+		expect string
+	}{
+		{
+			name:   "withArgs passes explicit raw arguments to the child",
+			args:   []string{"explicit"},
+			expect: "one two words|2|one|\n",
+		},
+		{
+			name:   "withArgs replaces inherited arguments",
+			args:   []string{"explicit", "--", "ignored"},
+			expect: "one two words|2|one|\n",
+		},
+		{
+			name:   "without withArgs, raw arguments are inherited",
+			args:   []string{"inherited", "--", "a", "b"},
+			expect: "a b|2|a|\n",
+		},
+		{
+			name:   "an empty withArgs clears inherited arguments",
+			args:   []string{"cleared", "--", "a", "b"},
+			expect: "|0||\n",
+		},
+		{
+			name:   "withArgs composes with command env overrides",
+			args:   []string{"with-env", "--", "ignored"},
+			expect: "x|1|x|us\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := os.Remove(dumpFile); err != nil && !os.IsNotExist(err) {
+				t.Fatalf("failed to reset dump file: %v", err)
+			}
+
+			runArgs := append([]string{"run", "-f", path}, tt.args...)
+			var out bytes.Buffer
+			if code := run(context.Background(), runArgs, &out); code != 0 {
+				t.Fatalf("expected exit code 0, got %d", code)
+			}
+
+			b, err := os.ReadFile(dumpFile)
+			if err != nil {
+				t.Fatalf("failed to read dump file: %v", err)
+			}
+			if got := string(b); got != tt.expect {
+				t.Fatalf("expected %q, got %q", tt.expect, got)
+			}
+		})
+	}
+
+	t.Run("withArgs on a cmd object is rejected", func(t *testing.T) {
+		var out bytes.Buffer
+		if code := run(context.Background(), []string{"run", "-f", path, "invalid"}, &out); code != 1 {
+			t.Fatalf("expected exit code 1, got %d", code)
+		}
+	})
+}
+
 func TestRunCommandExitCodes(t *testing.T) {
 	const fixture = `
 tasks:
@@ -379,6 +608,11 @@ func TestRunfileDocsCoverCorePatterns(t *testing.T) {
 		"## Watch mode",
 		"## Parallel tasks",
 		"## Interactive tasks",
+		"## Passing raw arguments",
+		"### Run a task with raw arguments",
+		"withArgs:",
+		"ARG_COUNT",
+		"ARG_1..N",
 		"## Environment variables",
 		"dotenv",
 		"required: true",
